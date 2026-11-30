@@ -278,6 +278,82 @@ FR = {
     "code={c} data={d} functions={f}": "code={c} data={d} fonctions={f}",
     "image base address (default 0)": "adresse de base de l'image (défaut 0)",
     "output prefix (default: <image>)": "préfixe de sortie (défaut : <image>)",
+
+    # ---- patcher_melody
+    " MELODY PATCHER B6AC V2 ": " PATCHER MÉLODIE B6AC V2 ",
+    "OFFICIAL (read-only)": "OFFICIEL (lecture seule)",
+    "NEW (solfège, e.g. do / sol7)": "NOUVEAU (solfège, ex. do / sol7)",
+    "Note": "Note",
+    "(unchanged)": "(inchangée)",
+    "↑/↓ move · Enter edit · Esc cancel · s save · q quit":
+        "↑/↓ déplacer · Entrée éditer · Échap annuler · s sauver · q quitter",
+    "(empty field + Enter = keep the original note)":
+        "(champ vide + Entrée = note d'origine)",
+    "⚠ unsaved changes": "⚠ modifications non sauvegardées",
+    "line {n}: original note kept": "ligne {n} : note d'origine conservée",
+    "✓ line {n}: {note} → {p} ({f:.1f} Hz){w}":
+        "✓ ligne {n} : {note} → {p} ({f:.1f} Hz){w}",
+    " ⚠ outside 500-6000 Hz": " ⚠ hors plage 500-6000 Hz",
+    "✓ saved {out} — {d} bytes changed, sum 0x{c:04X}":
+        "✓ sauvegardé {out} — {d} octets modifiés, somme 0x{c:04X}",
+    "unsaved changes — s to save, q to quit anyway":
+        "modifications non sauvegardées — s pour sauver, q pour quitter quand même",
+    "empty note": "note vide",
+    "unknown note: {t!r} (do/re/mi/fa/sol/la/si)":
+        "note inconnue : {t!r} (do/re/mi/fa/sol/la/si)",
+    "param out of range: {p}": "param hors plage : {p}",
+    '✗ invalid line: {l!r} (expected "note | note")':
+        '✗ ligne invalide : {l!r} (attendu "note | note")',
+    "✗ unexpected size: {n} (expected {s})":
+        "✗ taille inattendue : {n} (attendu {s})",
+    "✗ bad block signature at {a:#06x}":
+        "✗ signature de bloc invalide à {a:#06x}",
+    "✗ the machine table (0xE5C0) is not in this image":
+        "✗ la table machine (0xE5C0) n'existe pas dans cette image",
+    "✗ --config and --notes are mutually exclusive":
+        "✗ --config et --notes sont exclusifs",
+    "✗ the table must have 5 lines (found {n})":
+        "✗ le tableau doit avoir 5 lignes (trouvé {n})",
+    "✗ line {n}: column 1 = {c!r} but the image has {name}{oct} "
+    "({p}, {cents:+.1f} cents) — --force to ignore":
+        "✗ ligne {n} : colonne 1 = {c!r} mais l'image contient {name}{oct} "
+        "({p}, {cents:+.1f} cents) — --force pour ignorer",
+    "✗ provide --config, --notes or --restore":
+        "✗ fournir --config, --notes ou --restore",
+    "✗ 5 notes expected (found {n})": "✗ 5 notes attendues (trouvé {n})",
+    "  ⚠ {n} = {f:.0f} Hz outside useful range (500-6000 Hz)":
+        "  ⚠ {n} = {f:.0f} Hz hors plage utile (500-6000 Hz)",
+    "✗ --durations: 5 values 1..255 expected":
+        "✗ --durations : 5 valeurs 1..255 attendues",
+    "* {inp}: {n} bytes — target {t}":
+        "* {inp} : {n} o — cible {t}",
+    "* dry-run: nothing written": "* dry-run : rien écrit",
+    "✗ --out required (or --dry-run)": "✗ --out requis (ou --dry-run)",
+    "✗ --out == --in: add --yes": "✗ --out == --in : ajouter --yes",
+    "* {d} bytes changed — size {n} bytes — checksum {c:#06x}":
+        "* {d} octets modifiés — taille {n} o — checksum {c:#06x}",
+    "✗ checksum {c:#06x} != expected {e:#06x}":
+        "✗ checksum {c:#06x} != attendu {e:#06x}",
+    "* written {out}": "* écrit {out}",
+    "\n=== then flash ===": "\n=== flash ensuite ===",
+    "# wait ~10 s": "# attendre ~10 s",
+    "source image (default: stock APROM)":
+        "image source (défaut : APROM d'origine)",
+    "output image": "image de sortie",
+    "2-column note table": "tableau de notes 2 colonnes",
+    '5 notes as text (e.g. "do do sol sol la")':
+        '5 notes en texte (ex. "do do sol sol la")',
+    "octave for the new notes (default 7)":
+        "octave des nouvelles notes (défaut 7)",
+    "5 durations in ticks (e.g. 60,60,60,60,90)":
+        "5 durées en ticks (ex. 60,60,60,60,90)",
+    "patch target": "cible du patch",
+    "restore the SkyRC melody (official params)":
+        "restaure la mélodie SkyRC (params officiels)",
+    "ignore column-1 mismatches": "ignorer les écarts de la colonne 1",
+    "show the plan without writing": "affiche le plan sans écrire",
+    "allow --out == --in": "autorise --out == --in",
+    "expected 16-bit checksum": "checksum 16 bits attendu",
 }
 
 

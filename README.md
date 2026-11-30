@@ -23,6 +23,7 @@ unbrickable through this path.
 |---|---|
 | `extract_b6ac.py` | Extract the firmware from the official updater `.exe` (pure-Python PE/resource parser, verified byte-identical) |
 | `patcher_b6ac.py` | Interactive patcher — 6 main fields (screen texts, USB version, LiPo end voltage) |
+| `patcher_melody.py` | Melody editor — replace the **5 notes of the end-of-charge tune** with a two-column solfège table (official vs desired); patches `sub_c1bb` (and the USB replay table when present) |
 | `patcherv2_b6ac.py` | Full patcher — **174 screen strings** + thresholds (LiPo end voltage, LiPo/LiHV/LiFe/Pb discharge cutoffs, USB version) with built-in length guards |
 | `firmware_update.py` | One-command flash: safety checks (size, reset vector), progress bar, LDROM checksum verification, auto reboot + health check |
 | `tension_b6ac.py` | 1 Hz monitor: pack voltage/current + per-cell voltages C1–C6 (1S–6S packs) |
@@ -44,6 +45,10 @@ python3 tools/extract_b6ac.py -i B6AC_SK_V1.13.exe
 # 2. customize (interactive: texts + thresholds)
 python3 tools/patcherv2_b6ac.py
 #    -> B6AC_V2_firmware_V1.13_CUSTOM.bin   (press 's' to save)
+
+# 2b. (optional) replace the end-of-charge melody (5 notes, solfège)
+python3 tools/patcher_melody.py
+#    -> B6AC_V2_firmware_V1.13_MELODY_CUSTOM.bin
 
 # 3. flash (safety checks + LDROM verification)
 python3 tools/firmware_update.py -i B6AC_V2_firmware_V1.13_CUSTOM.bin
@@ -96,6 +101,31 @@ python3 tools/tension_b6ac.py
 ✓ written to B6AC_SK_V1.13_firmware.bin
 * then flash: python3 firmware_update.py -i B6AC_SK_V1.13_firmware.bin
 ```
+
+**Melody patcher** (`patcher_melody.py`) — same arrow-key table, two columns
+(official vs desired), Latin solfège notes, one line per note:
+
+```text
+ MELODY PATCHER B6AC V2
+ B6AC_V2_firmware_V1.13_APROM.bin → B6AC_V2_firmware_V1.13_MELODY_CUSTOM.bin
+ #   OFFICIAL (read-only)            NEW (solfège, e.g. do / sol7)
+ 1   mi7   4500   2666.7 Hz      │   do7  → 5733  2093.1 Hz
+ 2   la7   3400   3529.4 Hz      │   do7  → 5733  2093.1 Hz
+ 3   si7   3000   4000.0 Hz      │   sol7 → 3827  3135.6 Hz
+ 4   fa7   4200   2857.1 Hz      │   sol7 → 3827  3135.6 Hz
+ 5   sol7  3800   3157.9 Hz      │   la7  → 3409  3520.1 Hz
+ ↑/↓ move · Enter edit · Esc cancel · s save · q quit
+
+✓ line 2: do7 → 5733 (2093.1 Hz)
+✓ saved B6AC_V2_firmware_V1.13_MELODY_CUSTOM.bin — 10 bytes changed, sum 0xBF62
+```
+
+Notes are written in Latin solfège (`do re mi fa sol la si`, optional octave
+`do7`). The frequency follows `f = 12e6 / param`, so the tool computes the
+16-bit timer value for you. Saving patches `sub_c1bb` (the official end-of-charge
+melody); if the image also contains the USB replay machine, its `0xE5C0` table
+is updated too. The official 5-note melody (`mi la si fa sol`) can be restored
+with `--restore`.
 
 **Flash** (`firmware_update.py`) — checks first, then progress bar + LDROM
 verification (example run):
