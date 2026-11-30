@@ -1,0 +1,7 @@
+# SkyRC iMAX B6AC V2
+# 1) Interface USB SiLabs en mode NORMAL (pont UART, protocole §14)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0000", ATTRS{idProduct}=="0001", MODE:="666", GROUP="plugdev"
+KERNEL=="hidraw*", ATTRS{idVendor}=="0000", ATTRS{idProduct}=="0001", MODE="0666", GROUP="plugdev"
+# 2) Weltrend en mode ISP (menu SYSTEM UPDATE, protocole DFU §6.3 — flasheur)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0e6a", ATTRS{idProduct}=="030b", MODE:="666", GROUP="plugdev"
+KERNEL=="hidraw*", ATTRS{idVendor}=="0e6a", ATTRS{idProduct}=="030b", MODE="0666", GROUP="plugdev"

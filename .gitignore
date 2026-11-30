@@ -1,0 +1,12 @@
+# never commit firmware images
+*.bin
+*.hex
+*.ihx
+
+# python
+__pycache__/
+*.pyc
+
+# logs/captures
+*.log
+*.csv
