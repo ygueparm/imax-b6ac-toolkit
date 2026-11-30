@@ -45,6 +45,12 @@ FR = {
     "print raw hex frames": "affiche les trames hex",
     "send CMD 0x88 → switch the charger to ISP mode (update)":
         "envoie CMD 0x88 → bascule le chargeur en mode ISP (update)",
+    "send CMD 0x80 (EN_BUZZ) → beep + ISP mode":
+        "envoie CMD 0x80 (EN_BUZZ) → bip + mode ISP",
+    "* CMD 0x80 (EN_BUZZ) sent — beep? then ISP mode. "
+    "Back to normal: python3 flasher_b6ac.py --reset-ap":
+        "* CMD 0x80 (EN_BUZZ) envoyé — bip ? puis mode ISP. "
+        "Retour normal : python3 flasher_b6ac.py --reset-ap",
 
     # ---- extract_b6ac
     "not an exe (missing MZ magic)": "pas un exe (magic MZ absent)",

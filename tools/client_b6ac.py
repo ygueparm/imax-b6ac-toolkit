@@ -31,7 +31,10 @@ IFACE = 0
 
 CMD_DEVINFO = 0x57   # MACHINE_ID
 CMD_SYSINFO = 0x5A   # SYSTEM_FEED (system settings)
-CMD_STATE = 0x55     # TAKE_DATA (mesures)
+CMD_STATE = 0x55     # TAKE_DATA (measures)
+CMD_STATUS = 0x5F    # STATUS_FEED (extra status — payload layout TBD)
+CMD_BUZZ = 0x80      # EN_BUZZ (beep + switch to ISP, gated by the buzzer setting)
+CMD_USB_UPDATE = 0x88
 
 
 class LibUSBHID:
@@ -133,12 +136,18 @@ def parse_state(d):
     }
 
 
+def parse_status_raw(d):
+    """STATUS_FEED layout unknown yet — expose the raw payload."""
+    return {"payload_hex": d.hex(" "), "len": d[1]}
+
+
 def poll_all(dev, raw=False):
     out = {}
     for cmd, name, parser in [
         (CMD_DEVINFO, "devinfo", parse_devinfo),
         (CMD_SYSINFO, "sysinfo", parse_sysinfo),
         (CMD_STATE, "state", parse_state),
+        (CMD_STATUS, "status", parse_status_raw),
     ]:
         dev.write(build_poll(cmd))
         rep = dev.read(timeout=1500)
@@ -164,9 +173,18 @@ def poll_all(dev, raw=False):
 def send_usb_update(dev):
     """CMD 0x88 (CMD_USB_UPDATE, cf. CM2 PageSystem) → the charger switches to
     ISP mode and re-enumerates as 0E6A:030B. Frame: [0F][03][88][00][88][FF FF]."""
-    frame = bytes([0x0F, 0x03, 0x88, 0x00, 0x88, 0xFF, 0xFF])
+    frame = bytes([0x0F, 0x03, CMD_USB_UPDATE, 0x00, CMD_USB_UPDATE, 0xFF, 0xFF])
     dev.write(frame)
     print(T("* CMD 0x88 (USB_UPDATE) sent — the charger should re-enumerate as ISP"))
+
+
+def send_buzz(dev):
+    """CMD 0x80 (EN_BUZZ) → one beep (if the buzzer setting is on) then the
+    charger switches to ISP, exactly like the 'Update' button in ChargerMaster."""
+    frame = bytes([0x0F, 0x03, CMD_BUZZ, 0x00, CMD_BUZZ, 0xFF, 0xFF])
+    dev.write(frame)
+    print(T("* CMD 0x80 (EN_BUZZ) sent — beep? then ISP mode. "
+            "Back to normal: python3 flasher_b6ac.py --reset-ap"))
 
 
 def main():
@@ -177,6 +195,8 @@ def main():
     ap.add_argument("--raw", action="store_true", help=T("print raw hex frames"))
     ap.add_argument("--usb-update", action="store_true",
                     help=T("send CMD 0x88 → switch the charger to ISP mode (update)"))
+    ap.add_argument("--beep", action="store_true",
+                    help=T("send CMD 0x80 (EN_BUZZ) → beep + ISP mode"))
     args = ap.parse_args()
 
     dev = LibUSBHID()
@@ -188,11 +208,17 @@ def main():
         dev.close()
         return
 
+    if args.beep:
+        send_buzz(dev)
+        dev.close()
+        return
+
     if not args.loop:
         res = poll_all(dev, raw=args.raw)
         print("DevInfo :", res["devinfo"])
         print("SysInfo :", res["sysinfo"])
         print("State   :", res["state"])
+        print("Status  :", res["status"])
         dev.close()
         return
 
