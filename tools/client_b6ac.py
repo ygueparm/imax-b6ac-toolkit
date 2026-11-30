@@ -187,6 +187,16 @@ def send_buzz(dev):
             "Back to normal: python3 flasher_b6ac.py --reset-ap"))
 
 
+def send_melody(dev, sel):
+    """CMD 0x80 with a payload byte = melody selector (melody firmware):
+    0 = charge finished, 1 = error, 2 = charge start."""
+    frame = bytes([0x0F, 0x04, CMD_BUZZ, 0x00, sel,
+                   (CMD_BUZZ + sel) & 0xFF, 0xFF, 0xFF])
+    dev.write(frame)
+    print(T("* CMD 0x80 melody #{sel} sent — listen! (0=finish 1=error 2=start)",
+            sel=sel))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--loop", type=int, default=0,
@@ -195,8 +205,8 @@ def main():
     ap.add_argument("--raw", action="store_true", help=T("print raw hex frames"))
     ap.add_argument("--usb-update", action="store_true",
                     help=T("send CMD 0x88 → switch the charger to ISP mode (update)"))
-    ap.add_argument("--beep", action="store_true",
-                    help=T("send CMD 0x80 (EN_BUZZ) → beep + ISP mode"))
+    ap.add_argument("--melody", type=int, nargs="?", const=0, default=None,
+                    help=T("play a melody via CMD 0x80 (0=finish, 1=error, 2=start)"))
     args = ap.parse_args()
 
     dev = LibUSBHID()
@@ -208,8 +218,8 @@ def main():
         dev.close()
         return
 
-    if args.beep:
-        send_buzz(dev)
+    if args.melody is not None:
+        send_melody(dev, args.melody)
         dev.close()
         return
 

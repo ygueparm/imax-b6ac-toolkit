@@ -45,6 +45,10 @@ FR = {
     "print raw hex frames": "affiche les trames hex",
     "send CMD 0x88 → switch the charger to ISP mode (update)":
         "envoie CMD 0x88 → bascule le chargeur en mode ISP (update)",
+    "play a melody via CMD 0x80 (0=finish, 1=error, 2=start)":
+        "joue une mélodie via CMD 0x80 (0=fin, 1=erreur, 2=démarrage)",
+    "* CMD 0x80 melody #{sel} sent — listen! (0=finish 1=error 2=start)":
+        "* CMD 0x80 mélodie n°{sel} envoyée — écoute ! (0=fin 1=erreur 2=démarrage)",
     "send CMD 0x80 (EN_BUZZ) → beep + ISP mode":
         "envoie CMD 0x80 (EN_BUZZ) → bip + mode ISP",
     "* CMD 0x80 (EN_BUZZ) sent — beep? then ISP mode. "
