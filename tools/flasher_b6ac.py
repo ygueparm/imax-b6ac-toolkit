@@ -1,33 +1,36 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Flasheur APROM pour SkyRC iMAX B6AC V2 — protocole DFU EXACT (capture usbmon §14.17).
+APROM flasher for the SkyRC iMAX B6AC V2 — EXACT DFU protocol (usbmon capture §14.17).
 
-Séquence (confirmée par sniff de l'updater officiel) :
-  1. START   : SetFeature [33][00 00][taille u32 BE][00]["id#vid_0e6a&pid_030b&mi_00"+pad]
-  2. DONNÉES : SetFeature × N — chunks de 64 o, payload PUR (sans report ID)
-  3. FIN     : SetFeature [22 00 00 00 00 00 02 00] + zéros
-  4. VERIFY  : GET_REPORT 0xA1/0x01/0x0300 → [chk_hi chk_lo] = somme 16 bits de l'image
-  5. 'D'     : SetFeature [44] + zéros → reboot APROM
+Sequence (confirmed by sniffing the official updater):
+  1. START   : SetFeature [33][00 00][size u32 BE][00]["id#vid_0e6a&pid_030b&mi_00"+pad]
+  2. DATA    : SetFeature × N — 64-byte chunks, PURE payload (no report ID)
+  3. FIN     : SetFeature [22 00 00 00 00 00 02 00] + zeros
+  4. VERIFY  : GET_REPORT 0xA1/0x01/0x0300 → [chk_hi chk_lo] = 16-bit sum of the image
+  5. 'D'     : SetFeature [44] + zeros → APROM reboot
 
-Entrée en mode ISP : CMD 0x88 via le pont SiLabs (client_b6ac.py --usb-update),
-ou menu "SYSTEM UPDATE" → ré-énumération en 0E6A:030B.
+Entering ISP mode: CMD 0x88 via the SiLabs bridge (client_b6ac.py --usb-update),
+or the "SYSTEM UPDATE" menu → re-enumeration as 0E6A:030B.
 
-Sécurité :
-  - par défaut --dry-run (aucune écriture)
-  - --flash exige --yes
-  - si le checksum renvoyé diverge → NE PAS rebooter, rester en ISP et retenter
+Safety:
+  - --dry-run by default (no writes)
+  - --flash requires --yes
+  - if the returned checksum diverges → DO NOT reboot, stay in ISP and retry
 
-Usage :
-    python3 flasher_b6ac.py --info                  # attend le device ISP + test canal
-    python3 flasher_b6ac.py --dry-run               # plan sans écriture
-    python3 flasher_b6ac.py --flash --yes           # flash réel + vérification
-    python3 flasher_b6ac.py --reset-ap              # envoyer 'D'
+Usage:
+    python3 flasher_b6ac.py --info                  # wait for the ISP device + test channel
+    python3 flasher_b6ac.py --dry-run               # plan without writing
+    python3 flasher_b6ac.py --flash --yes           # real flash + verification
+    python3 flasher_b6ac.py --reset-ap              # send 'D'
 """
 import argparse
 import ctypes as ct
 import sys
 import time
+
+from i18n import setup, T
+setup()
 
 VID_ISP, PID_ISP = 0x0E6A, 0x030B
 DEFAULT_IMAGE = "B6AC_V2_firmware_V1.13_APROM.bin"
@@ -37,7 +40,7 @@ FEATURE_WVALUE = 0x0300
 
 
 class LibUSB:
-    """Accès libusb-1.0 en ctypes avec prototypes complets."""
+    """libusb-1.0 access in ctypes with complete prototypes."""
 
     def __init__(self):
         self.lib = ct.CDLL("libusb-1.0.so.0")
@@ -88,7 +91,7 @@ class ISPDevice:
             raise OSError(f"claim_interface {r} ({devlib.err(r)})")
 
     def set_feature(self, data, timeout=2000):
-        """SetFeature (HidD = ctrl 0x21/0x09, wValue=0x0300). Retourne octets envoyés."""
+        """SetFeature (HidD = ctrl 0x21/0x09, wValue=0x0300). Returns bytes sent."""
         buf = ct.create_string_buffer(bytes(data), len(data))
         r = self.dl.lib.libusb_control_transfer(self.h, 0x21, 0x09, FEATURE_WVALUE,
                                                 IFACE, buf, len(data), timeout)
@@ -97,7 +100,7 @@ class ISPDevice:
         return r
 
     def get_feature(self, length=64, timeout=2000):
-        """GET_REPORT via 0xA1 (destinataire INTERFACE — le 0x81 stall !)."""
+        """GET_REPORT via 0xA1 (INTERFACE recipient — 0x81 stalls!)."""
         buf = ct.create_string_buffer(length)
         r = self.dl.lib.libusb_control_transfer(self.h, 0xA1, 0x01, FEATURE_WVALUE,
                                                 IFACE, buf, length, timeout)
@@ -125,7 +128,8 @@ def byte_sum16(data):
 
 def wait_isp(devlib, timeout_s, verbose=True):
     if verbose:
-        print(f"* attente du mode ISP (0x{VID_ISP:04X}:0x{PID_ISP:04X}) — CMD 0x88 ou menu SYSTEM UPDATE…")
+        print(T("* waiting for ISP mode (0x{vid:04X}:0x{pid:04X}) — CMD 0x88 or "
+                "SYSTEM UPDATE menu…", vid=VID_ISP, pid=PID_ISP))
     t0 = time.time()
     while time.time() - t0 < timeout_s:
         h = devlib.open_vid_pid(VID_ISP, PID_ISP)
@@ -138,12 +142,14 @@ def wait_isp(devlib, timeout_s, verbose=True):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--image", default=DEFAULT_IMAGE)
-    ap.add_argument("--info", action="store_true", help="attend le device ISP et teste le canal")
-    ap.add_argument("--dry-run", action="store_true", help="plan sans écriture")
-    ap.add_argument("--flash", action="store_true", help="flash réel")
-    ap.add_argument("--yes", action="store_true", help="confirme le flash réel")
-    ap.add_argument("--reset-ap", action="store_true", help="envoie 'D' (reboot APROM)")
-    ap.add_argument("--wait", type=int, default=120, help="timeout d'attente du mode ISP (s)")
+    ap.add_argument("--info", action="store_true",
+                    help=T("wait for the ISP device and test the channel"))
+    ap.add_argument("--dry-run", action="store_true", help=T("plan without writing"))
+    ap.add_argument("--flash", action="store_true", help=T("real flash"))
+    ap.add_argument("--yes", action="store_true", help=T("confirm the real flash"))
+    ap.add_argument("--reset-ap", action="store_true", help=T("send 'D' (reboot APROM)"))
+    ap.add_argument("--wait", type=int, default=120,
+                    help=T("ISP mode wait timeout (s)"))
     args = ap.parse_args()
 
     devlib = LibUSB()
@@ -151,79 +157,84 @@ def main():
     if args.reset_ap:
         h = wait_isp(devlib, 10, verbose=False)
         if not h:
-            sys.exit("device ISP 0E6A:030B absent")
+            sys.exit(T("ISP device 0E6A:030B not present"))
         isp = ISPDevice(devlib, h)
         n = isp.set_feature(bytes([0x44]) + b"\x00" * 63)
-        print(f"✓ 'D' envoyé ({n} o) → reboot APROM")
+        print(T("✓ 'D' sent ({n} bytes) → reboot APROM", n=n))
         isp.close()
         devlib.close()
         return
 
     h = wait_isp(devlib, args.wait)
     if not h:
-        sys.exit("✗ mode ISP non détecté (0E6A:030B absent)")
+        sys.exit(T("✗ ISP mode not detected (0E6A:030B not present)"))
     isp = ISPDevice(devlib, h)
-    print(f"✓ chargeur en mode ISP détecté (0x{VID_ISP:04X}:0x{PID_ISP:04X})")
-    # stabilisation façon DFU.dll : 3 × 2 s après l'apparition du device (§14.14)
+    print(T("✓ charger detected in ISP mode (0x{vid:04X}:0x{pid:04X})",
+            vid=VID_ISP, pid=PID_ISP))
+    # stabilization the DFU.dll way: 3 × 2 s after the device appears (§14.14)
     for i in range(3):
-        print(f"  stabilisation {i+1}/3…", end="", flush=True)
+        print(T("  stabilizing {i}/3…", i=i + 1), end="", flush=True)
         time.sleep(2)
     print(" ✓")
 
     if args.info:
         try:
             n = isp.set_feature(bytes([0x01]) + b"\x00" * 63)
-            print(f"  SetFeature OK ({n} o)")
+            print(T("  SetFeature OK ({n} bytes)", n=n))
         except OSError as e:
             print(f"  ✗ SetFeature KO: {e}")
-        print(f"* canal DFU prêt — réponses par GET_REPORT 0xA1 / EP 0x{EP_IN:02X}")
+        print(T("* DFU channel ready — replies via GET_REPORT 0xA1 / EP 0x{ep:02X}",
+                ep=EP_IN))
         isp.close()
         devlib.close()
         return
 
     image = open(args.image, "rb").read()
     size, chk = len(image), byte_sum16(image)
-    print(f"* image {args.image}: {size} o, somme 16 bits = 0x{chk:04X}")
+    print(T("* image {img}: {n} bytes, 16-bit sum = 0x{chk:04X}",
+            img=args.image, n=size, chk=chk))
     if size == 0 or size > 65536:
-        sys.exit("✗ taille d'image invalide (0 < size <= 65536)")
+        sys.exit(T("✗ invalid image size (0 < size <= 65536)"))
 
     nchunks = (size + 63) // 64
-    print(f"=== plan : START(0x33,{size}) + {nchunks} chunks de 64 o + FIN(0x22) + GET_REPORT verify")
+    print(T("=== plan: START(0x33,{size}) + {n} chunks of 64 bytes + FIN(0x22) + "
+            "GET_REPORT verify", size=size, n=nchunks))
     if not args.flash:
-        print("* --dry-run : rien d'écrit (ajoutez --flash --yes pour flasher)")
+        print(T("* --dry-run: nothing written (add --flash --yes to flash)"))
         isp.close()
         devlib.close()
         return
     if not args.yes:
-        sys.exit("✗ --flash exige --yes")
+        sys.exit(T("✗ --flash requires --yes"))
 
     t0 = time.time()
-    # 1) START — format EXACT DFU.dll (capture binaire §18.7) :
-    #    [33][00 00][taille u32 BE][00] + chemin d'interface Windows tronqué à 64 o :
+    # 1) START — EXACT DFU.dll format (binary capture §18.7):
+    #    [33][00 00][size u32 BE][00] + Windows interface path truncated to 64 bytes:
     #    "id#vid_0e6a&pid_030b&mi_00#512&0000&0&0&0#{4d1e55b2-f16f-11cf-88cb-001111000030}"
-    #    (le GUID = GUID_DEVINTERFACE_HID standard ; le LDROM le compare !)
+    #    (the GUID = standard GUID_DEVINTERFACE_HID; the LDROM compares it!)
     full_path = b"id#vid_0e6a&pid_030b&mi_00#512&0000&0&0&0#{4d1e55b2-f16f-11cf-88cb-001111000030}"
     start = bytes([0x33, 0x00, 0x00]) + size.to_bytes(4, "big") + bytes([0x00]) + full_path
     start = start[:64].ljust(64, b"\x00")
     n = 0
-    for attempt in range(1):   # PAS de retry : un START dupliqué empoisonne la session
-        # (DFU.dll ne réussit que sa session à START unique ; le LDROM traite le 1er
-        # START même s'il a timeout → un 2e START corrompt l'état)
+    for attempt in range(1):   # NO retry: a duplicated START poisons the session
+        # (DFU.dll only succeeds on its single-START session; the LDROM processes
+        # the 1st START even if it timed out → a 2nd START corrupts the state)
         try:
             n = isp.set_feature(start, timeout=5000)
-            print(f"✓ START envoyé ({n} o) — taille {size} = 0x{size:06X}" +
-                  (f" (essai {attempt+1})" if attempt else ""))
+            print(T("✓ START sent ({n} bytes) — size {size} = 0x{size:06X}",
+                    n=n, size=size) + (T(" (attempt {k})", k=attempt + 1) if attempt else ""))
             break
         except OSError as e:
-            print(f"  START essai {attempt+1}: {e} — un seul essai, abandon")
+            print(T("  START attempt {k}: {e} — single attempt only, aborting",
+                    k=attempt + 1, e=e))
     if not n:
-        print("✗ START refusé — NE PAS rebooter ; attendre plus longtemps et retenter")
+        print(T("✗ START rejected — DO NOT reboot; wait longer and re-run"))
         isp.close()
         devlib.close()
         return
     time.sleep(0.05)
 
-    # 2) DONNÉES — chunks de 64 o, payload PUR (sans report ID)
+    # 2) DATA — 64-byte chunks, PURE payload (no report ID)
     sent = 0
     while sent < size:
         block = image[sent:sent + 64].ljust(64, b"\x00")
@@ -234,11 +245,11 @@ def main():
             print(f"\r  {shown}/{size} ({shown*100//size}%) — {time.time()-t0:5.1f}s",
                   end="", flush=True)
     print()
-    print(f"✓ {nchunks} chunks envoyés")
+    print(T("✓ {n} chunks sent", n=nchunks))
 
-    # 3) FIN — EXACTEMENT comme DFU.dll (capture §14.17): les 32 octets visibles
-    #    du buffer (le LDROM echo le buffer dans la réponse GET_REPORT — le contenu
-    #    après l'opcode pourrait compter pour le déclenchement du verify)
+    # 3) FIN — EXACTLY like DFU.dll (capture §14.17): the 32 visible bytes
+    #    of the buffer (the LDROM echoes the buffer in the GET_REPORT reply — the
+    #    content after the opcode might count for triggering the verify)
     time.sleep(0.05)
     fin_exact = bytes.fromhex(
         "22 00 00 00 00 00 02 00"
@@ -247,25 +258,26 @@ def main():
         "50 22 12 16".replace(" ", ""))
     fin_exact = fin_exact.ljust(64, b"\x00")
     isp.set_feature(fin_exact)
-    print("✓ FIN envoyé (contenu exact capturé) — vérification (GET_REPORT 0xA1)…")
+    print(T("✓ FIN sent — verifying (GET_REPORT 0xA1)…"))
     time.sleep(0.3)
 
-    # 4) VERIFY — GET_REPORT 0xA1 : [chk_hi chk_lo][00 03][00 00 40 00][…]
+    # 4) VERIFY — GET_REPORT 0xA1: [chk_hi chk_lo][00 03][00 00 40 00][…]
     rep = isp.get_feature(64, 2000) or isp.interrupt_in(1500)
     if not rep or len(rep) < 2:
-        print("✗ pas de réponse de vérification — NE PAS rebooter, retenter en ISP")
+        print(T("✗ no verification reply — DO NOT reboot, retry in ISP"))
         isp.close()
         devlib.close()
         return
     rx = (rep[0] << 8) | rep[1]
-    print(f"* réponse LDROM: {rep[:16].hex(' ')} — checksum lu = 0x{rx:04X}")
+    print(T("* LDROM reply: {hex} — checksum read = 0x{rx:04X}",
+            hex=rep[:16].hex(' '), rx=rx))
     if rx == chk:
-        print(f"\n✓✓ FLASH VÉRIFIÉ — {size} o, somme 0x{chk:04X} confirmée par le LDROM "
-              f"({time.time()-t0:.1f}s)")
+        print(T("\n✓✓ FLASH VERIFIED — {n} bytes, sum 0x{chk:04X} confirmed by the LDROM "
+                "({t:.1f}s)", n=size, chk=chk, t=time.time()-t0))
         print("* reboot APROM: python3 flasher_b6ac.py --reset-ap")
     else:
-        print(f"\n✗ SOMME DIFFÉRENTE (attendu 0x{chk:04X}, lu 0x{rx:04X}) — "
-              "NE PAS rebooter, retenter en ISP")
+        print(T("\n✗ SUM MISMATCH (expected 0x{chk:04X}, read 0x{rx:04X}) — "
+                "DO NOT reboot, retry in ISP", chk=chk, rx=rx))
     isp.close()
     devlib.close()
 

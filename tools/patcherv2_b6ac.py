@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Patcher V2 interactif du firmware SkyRC iMAX B6AC V2 (curses) —
-TOUS les champs texte + les seuils vérifiés.
+Interactive patcher V2 for the SkyRC iMAX B6AC V2 firmware (curses) —
+ALL text fields + the verified thresholds.
 
-Sections :
-  SEUILS  : fin de charge LiPo, cutoffs de décharge (LiPo/LiHV/LiFe/Pb), version USB
-  TEXTES  : toutes les chaînes d'écran du firmware (174 chaînes, adresse hex affichée)
+Sections:
+  THRESHOLDS: LiPo end voltage, discharge cutoffs (LiPo/LiHV/LiFe/Pb), USB version
+  STRINGS   : all firmware screen strings (174 strings, hex address shown)
 
-Contrôles :
-  - ↑/↓   : se déplacer (défilement automatique)
-  - PgUp/PgDn : page précédente/suivante
-  - Entrée : éditer (texte borné à la taille réelle ; nombre borné 0-255/0-65535)
-  - Échap  : annuler l'édition
-  - s      : sauvegarder B6AC_V2_firmware_V1.13_CUSTOM.bin (diff + somme affichés)
-  - q      : quitter (confirmation si non sauvegardé)
+Controls:
+  - ↑/↓   : move (auto-scroll)
+  - PgUp/PgDn : previous/next page
+  - Enter  : edit (text locked to the real size; number locked 0-255/0-65535)
+  - Esc    : cancel editing
+  - s      : save B6AC_V2_firmware_V1.13_CUSTOM.bin (diff + sum shown)
+  - q      : quit (confirmation if unsaved)
 """
 import curses
 import glob
 import os
 import sys
 
+from i18n import setup, T
+setup()
+
+
 def _find_orig():
-    """Trouve l'image originale : argument, noms connus, ou tout *.bin du répertoire."""
+    """Find the original image: argument, known names, or any *.bin in the cwd."""
     cands = []
     if len(sys.argv) > 1 and sys.argv[1].endswith(".bin"):
         cands.append(sys.argv[1])
@@ -37,29 +41,29 @@ def _find_orig():
 ORIG = _find_orig() or ""
 OUT = "B6AC_V2_firmware_V1.13_CUSTOM.bin"
 
-LIPO_RANGE = (4180, 4250)   # plage manuel pour avertissement (fin de charge LiPo)
+LIPO_RANGE = (4180, 4250)   # manual range for the warning (LiPo end voltage)
 
-# ---- Champs de la V1 (ordre d'origine, en premier) ----
+# ---- V1 fields (original order, first) ----
 V1_FIELDS = [
-    ("text", "BATT/PROGRAM (écran)", [0x0650], "BATT/PROGRAM    ", 16, None),
-    ("text", "IMAX-B6AC (écran info)", [0x4A7F], "IMAX-B6AC", 9, None),
-    ("text", "SKYRC (écran info)", [0x4A70], "SKYRC", 5, None),
-    ("text", "FW: 1.13 (écran)", [0x0306], "1.13", 4, None),
-    ("num", "Version USB (minor)", [0xC94C], "13", 1, None),
-    ("num", "Fin charge LiPo (mV)", [0x4B13, 0x4B27], "4200", 2, LIPO_RANGE),
+    ("text", T("BATT/PROGRAM (screen)"), [0x0650], "BATT/PROGRAM    ", 16, None),
+    ("text", T("IMAX-B6AC (info screen)"), [0x4A7F], "IMAX-B6AC", 9, None),
+    ("text", T("SKYRC (info screen)"), [0x4A70], "SKYRC", 5, None),
+    ("text", T("FW: 1.13 (screen)"), [0x0306], "1.13", 4, None),
+    ("num", T("USB version (minor)"), [0xC94C], "13", 1, None),
+    ("num", T("LiPo end voltage (mV)"), [0x4B13, 0x4B27], "4200", 2, LIPO_RANGE),
 ]
 
-# ---- Nouveaux seuils (à la suite) ----
+# ---- New thresholds (appended) ----
 NOUVEAUX_SEUILS = [
-    ("num", "Cutoff décharge LiPo (mV)", [0x4B15, 0x4B29], "3000", 2, None),
-    ("num", "Cutoff décharge LiHV (mV)", [0x4AE7], "3100", 2, None),
-    ("num", "Cutoff décharge LiFe (mV)", [0x4AF4], "2600", 2, None),
-    ("num", "Cutoff décharge Pb (mV)", [0x4B36], "1800", 2, None),
+    ("num", T("LiPo discharge cutoff (mV)"), [0x4B15, 0x4B29], "3000", 2, None),
+    ("num", T("LiHV discharge cutoff (mV)"), [0x4AE7], "3100", 2, None),
+    ("num", T("LiFe discharge cutoff (mV)"), [0x4AF4], "2600", 2, None),
+    ("num", T("Pb discharge cutoff (mV)"), [0x4B36], "1800", 2, None),
 ]
 
-# ---- TEXTES : toutes les chaînes, sauf celles déjà dans la V1 ----
+# ---- STRINGS: all of them, except those already in V1 ----
 def _scan_strings(data, ranges):
-    """Chaînes NUL-terminées imprimables (>=3 car., avec au moins un alphanum)."""
+    """NUL-terminated printable strings (>=3 chars, with at least one alnum)."""
     out = []
     for start, end in ranges:
         i = start
@@ -85,7 +89,7 @@ try:
 except OSError:
     TEXTES = []
 
-# Champs = V1 + nouveaux seuils + textes
+# Fields = V1 + new thresholds + strings
 FIELDS = list(V1_FIELDS)
 FIELDS += NOUVEAUX_SEUILS
 for addr, text in TEXTES:
@@ -108,9 +112,10 @@ def fmt(field, v):
 def render(stdscr, fields, cur_values, cur, top, editing, editbuf, msg, modified):
     stdscr.erase()
     h, w = stdscr.getmaxyx()
-    stdscr.addstr(0, 0, " PATCHEUR V2 — TOUS LES CHAMPS ".center(w)[:w], curses.A_REVERSE)
-    stdscr.addstr(2, COL_OFFICIEL, "OFFICIEL", curses.A_BOLD | curses.A_UNDERLINE)
-    stdscr.addstr(2, COL_NEW, "NOUVEAU", curses.A_BOLD | curses.A_UNDERLINE)
+    stdscr.addstr(0, 0, (" " + T("PATCHER V2 — ALL FIELDS") + " ").center(w)[:w],
+                  curses.A_REVERSE)
+    stdscr.addstr(2, COL_OFFICIEL, T("OFFICIAL"), curses.A_BOLD | curses.A_UNDERLINE)
+    stdscr.addstr(2, COL_NEW, T("NEW"), curses.A_BOLD | curses.A_UNDERLINE)
 
     for k in range(VISIBLE):
         i = top + k
@@ -132,16 +137,17 @@ def render(stdscr, fields, cur_values, cur, top, editing, editbuf, msg, modified
             attr = curses.A_BOLD if str(cur_values[i]) != str(orig) else curses.A_NORMAL
         stdscr.addstr(y, COL_NEW, f"{disp:<24}", attr)
 
-    # position + aide
+    # position + help
     stdscr.addstr(4 + VISIBLE + 1, 2,
-                  f"champ {cur+1}/{len(fields)} "
-                  f"(seuils {len(V1_FIELDS) + len(NOUVEAUX_SEUILS)} · textes {len(TEXTES)})",
+                  T("field {cur}/{total} (thresholds {t} · strings {s})",
+                    cur=cur + 1, total=len(fields),
+                    t=len(V1_FIELDS) + len(NOUVEAUX_SEUILS), s=len(TEXTES)),
                   curses.A_DIM)
     stdscr.addstr(h - 2, 2,
-                  "↑/↓ déplacer · PgUp/PgDn page · Entrée éditer · Échap annuler · s sauver · q quitter",
+                  T("↑/↓ move · PgUp/PgDn page · Enter edit · Esc cancel · s save · q quit"),
                   curses.A_DIM)
     if modified:
-        stdscr.addstr(h - 3, 2, "⚠ modifications non sauvegardées", curses.A_BOLD)
+        stdscr.addstr(h - 3, 2, T("⚠ unsaved changes"), curses.A_BOLD)
     if msg:
         stdscr.addstr(h - 5, 2, msg[:w - 1], curses.A_BOLD)
     stdscr.refresh()
@@ -150,7 +156,7 @@ def render(stdscr, fields, cur_values, cur, top, editing, editbuf, msg, modified
 def main(stdscr):
     curses.curs_set(0)
     if not ORIG:
-        print("image .bin introuvable — lance d'abord :")
+        print(T("no .bin image found — run first:"))
         print("  python3 tools/extract_b6ac.py -i B6AC_SK_V1.13.exe")
         sys.exit(1)
     base = open(ORIG, "rb").read()
@@ -176,16 +182,16 @@ def main(stdscr):
                 if kind == "text":
                     v = editbuf[:size].ljust(size)
                     cur_values[cur] = v
-                    msg = f"✓ {label} → {v!r}"
+                    msg = T("✓ {label} → {value}", label=label, value=repr(v))
                 else:
                     v = int(editbuf) if editbuf else int(orig)
                     v = min(v, 255 if size == 1 else 65535)
                     cur_values[cur] = str(v)
                     warn = ""
                     if rng and not (rng[0] <= v <= rng[1]):
-                        warn = f" ⚠ hors plage ({rng[0]}-{rng[1]})"
+                        warn = T(" ⚠ outside range ({a}-{b})", a=rng[0], b=rng[1])
                     unit = " mV" if size == 2 else ""
-                    msg = f"✓ {label} → {v}{unit}{warn}"
+                    msg = T("✓ {label} → {value}", label=label, value=f"{v}{unit}{warn}")
                 editing = False
                 editbuf = ""
             elif k in (curses.KEY_BACKSPACE, 127, 8):
@@ -223,17 +229,18 @@ def main(stdscr):
                     data[a:a + len(payload)] = payload
             open(OUT, "wb").write(data)
             nd = sum(1 for i in range(len(data)) if data[i] != base[i])
-            msg = f"✓ sauvegardé : {OUT} — {nd} octets modifiés, somme 0x{sum(data)&0xFFFF:04X}"
+            msg = T("✓ saved: {file} — {n} bytes changed, sum 0x{s:04X}",
+                    file=OUT, n=nd, s=sum(data) & 0xFFFF)
         elif k in (ord("q"), ord("Q")):
             if modified:
-                msg = "s pour sauver, q pour quitter sans sauver"
+                msg = T("s to save, q to quit anyway")
                 render(stdscr, FIELDS, cur_values, cur, top, False, "", msg, True)
                 if stdscr.getch() in (ord("q"), ord("Q")):
                     break
             else:
                 break
 
-        # défilement
+        # scrolling
         if cur < top:
             top = cur
         elif cur >= top + VISIBLE:
@@ -242,5 +249,5 @@ def main(stdscr):
 
 if __name__ == "__main__":
     curses.wrapper(main)
-    print("\n=== flash ensuite ===")
+    print("\n" + T("=== then flash ==="))
     print("python3 firmware_update.py -i " + OUT)

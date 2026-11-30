@@ -1,38 +1,41 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Client USB HID pour SkyRC iMAX B6AC V2 — protocole §14 d'ANALYSE.md, via libusb-1.0
-(bindings ctypes purs, aucune dépendance). Lecture seule : polls 0x57/0x5A/0x55,
-aucun changement d'état du chargeur.
+USB HID client for the SkyRC iMAX B6AC V2 — protocol §14 of ANALYSE.md, via
+libusb-1.0 (pure ctypes bindings, no dependencies). Read-only: 0x57/0x5A/0x55
+polls, never changes the charger state.
 
-Trame requête : [0x0F][len][cmd][0x00][checksum][FF FF]
-Trame réponse : [0x0F][len][cmd][00][payload][FF FF][checksum][FF FF]
+Request frame : [0x0F][len][cmd][0x00][checksum][FF FF]
+Reply frame   : [0x0F][len][cmd][00][payload][FF FF][checksum][FF FF]
 
-Note noyau : l'interface USB doit être libre (sans driver). Si b6max a détaché
-hid-generic sans le rattacher, libusb fonctionne quand même (interface driverless).
-Pour restaurer hidraw : `echo 3-1:1.0 | sudo tee /sys/bus/usb/drivers/hid-generic/bind`
-ou débrancher/rebrancher le câble USB.
+Kernel note: the USB interface must be driver-free. If b6max detached
+hid-generic without reattaching it, libusb still works (driverless interface).
+To restore hidraw: `echo 3-1:1.0 | sudo tee /sys/bus/usb/drivers/hid-generic/bind`
+or unplug/replug the USB cable.
 
-Usage :
-    python3 client_b6ac.py              # 1 rafale de polls
+Usage:
+    python3 client_b6ac.py              # one burst of polls
     python3 client_b6ac.py --loop 3600 --csv log.csv
-    python3 client_b6ac.py --raw        # dump hex des trames
+    python3 client_b6ac.py --raw        # hex dump of the frames
 """
 import argparse
 import ctypes as ct
 import time
+
+from i18n import setup, T
+setup()
 
 VID, PID = 0x0000, 0x0001
 EP_OUT, EP_IN = 0x01, 0x81
 IFACE = 0
 
 CMD_DEVINFO = 0x57   # MACHINE_ID
-CMD_SYSINFO = 0x5A   # SYSTEM_FEED (réglages système)
+CMD_SYSINFO = 0x5A   # SYSTEM_FEED (system settings)
 CMD_STATE = 0x55     # TAKE_DATA (mesures)
 
 
 class LibUSBHID:
-    """Accès HID minimal via libusb-1.0 en ctypes."""
+    """Minimal HID access via libusb-1.0 in ctypes."""
 
     def __init__(self):
         self.lib = ct.CDLL("libusb-1.0.so.0")
@@ -43,8 +46,9 @@ class LibUSBHID:
         self.dev = ct.c_void_p(
             self.lib.libusb_open_device_with_vid_pid(self.ctx, VID, PID))
         if not self.dev:
-            raise OSError(f"device {VID:#06x}:{PID:#06x} introuvable")
-        # détache le driver noyau si actif (hid-generic), le rattache à la fermeture
+            raise OSError(T("device {vid:#06x}:{pid:#06x} not found",
+                            vid=VID, pid=PID))
+        # detach the kernel driver if active (hid-generic), reattach on close
         self._reattach = 0
         if self.lib.libusb_kernel_driver_active(self.dev, IFACE) == 1:
             self.lib.libusb_detach_kernel_driver(self.dev, IFACE)
@@ -89,10 +93,10 @@ def build_poll(cmd):
 
 
 def checksum_reply(d):
-    """d = réponse sans report ID : [0F][len][cmd][00][payload][FF FF][chk][FF FF].
-    checksum = somme(cmd .. FF FF inclus) & 0xFF ; chk à d[ln+1].
-    NB: le firmware réutilise un buffer commun — le checksum de la réponse 0x55
-    est périmé (égal à celui de la dernière 0x5A), on le signale sans bloquer."""
+    """d = reply without report ID: [0F][len][cmd][00][payload][FF FF][chk][FF FF].
+    checksum = sum(cmd .. FF FF inclusive) & 0xFF ; chk at d[ln+1].
+    NB: the firmware reuses a shared buffer — the checksum of the 0x55 reply
+    is stale (equal to the last 0x5A one); reported without blocking."""
     ln = d[1]
     s = sum(d[2:ln + 1]) & 0xFF
     return (s == d[ln + 1]), s, d[ln + 1]
@@ -146,7 +150,7 @@ def poll_all(dev, raw=False):
         ok, s, chk = checksum_reply(rep)
         if not ok:
             if cmd == CMD_STATE:
-                pass  # checksum périmé du buffer partagé 0x5A (bug firmware, §14.8)
+                pass  # stale checksum of the shared 0x5A buffer (firmware bug, §14.8)
             else:
                 out[name] = f"CHECKSUM KO calc=0x{s:02x} rx=0x{chk:02x}"
                 continue
@@ -158,24 +162,26 @@ def poll_all(dev, raw=False):
 
 
 def send_usb_update(dev):
-    """CMD 0x88 (CMD_USB_UPDATE, cf. CM2 PageSystem) → le chargeur bascule en mode
-    ISP et ré-énumère en 0E6A:030B. Frame: [0F][03][88][00][88][FF FF]."""
+    """CMD 0x88 (CMD_USB_UPDATE, cf. CM2 PageSystem) → the charger switches to
+    ISP mode and re-enumerates as 0E6A:030B. Frame: [0F][03][88][00][88][FF FF]."""
     frame = bytes([0x0F, 0x03, 0x88, 0x00, 0x88, 0xFF, 0xFF])
     dev.write(frame)
-    print("* CMD 0x88 (USB_UPDATE) envoyé — le chargeur doit ré-énumérer en ISP")
+    print(T("* CMD 0x88 (USB_UPDATE) sent — the charger should re-enumerate as ISP"))
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--loop", type=int, default=0, help="durée du poll continu en s")
-    ap.add_argument("--csv", help="fichier CSV de log (mode --loop)")
-    ap.add_argument("--raw", action="store_true", help="affiche les trames hex")
+    ap.add_argument("--loop", type=int, default=0,
+                    help=T("continuous poll duration in s"))
+    ap.add_argument("--csv", help=T("CSV log file (--loop mode)"))
+    ap.add_argument("--raw", action="store_true", help=T("print raw hex frames"))
     ap.add_argument("--usb-update", action="store_true",
-                    help="envoie CMD 0x88 → bascule le chargeur en mode ISP (update)")
+                    help=T("send CMD 0x88 → switch the charger to ISP mode (update)"))
     args = ap.parse_args()
 
     dev = LibUSBHID()
-    print(f"* ouvert {VID:#06x}:{PID:#06x} iface {IFACE} — polls lecture seule")
+    print(T("* opened {vid:#06x}:{pid:#06x} iface {iface} — read-only polls",
+             vid=VID, pid=PID, iface=IFACE))
 
     if args.usb_update:
         send_usb_update(dev)
@@ -211,7 +217,7 @@ def main():
                              + ",".join(str(c) for c in st["cells_mv"]) + "\n")
                     fh.flush()
             else:
-                line = f"{ts:7.1f} ERREUR: {st}"
+                line = f"{ts:7.1f} {T('ERROR: {st}', st=st)}"
             print(line)
             time.sleep(1.0)
     except KeyboardInterrupt:
@@ -220,7 +226,7 @@ def main():
         dev.close()
         if fh:
             fh.close()
-        print("* fin")
+        print(T("* done"))
 
 
 if __name__ == "__main__":

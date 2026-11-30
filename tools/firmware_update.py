@@ -1,38 +1,41 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Mise à jour firmware SkyRC iMAX B6AC V2 en UNE commande, avec contrôles de sécurité.
+SkyRC iMAX B6AC V2 firmware update in ONE command, with safety checks.
 
-Usage :
-    python3 firmware_update.py -i lenouveau.bin          # contrôles + confirmation
-    python3 firmware_update.py -i lenouveau.bin --yes    # sans confirmation
+Usage:
+    python3 firmware_update.py -i newfirmware.bin          # checks + confirmation
+    python3 firmware_update.py -i newfirmware.bin --yes    # no confirmation
 
-Contrôles AVANT tout envoi :
-  - fichier existe et n'est pas vide
-  - taille ≤ 65536 (APROM 64 Ko)
-  - reset vector valide en 0x0000 (1er octet = LJMP 0x02) — sinon REFUS (--force)
-  - affichage : taille, cible du reset vector, somme 16 bits, diff vs l'original V1.13
+Checks BEFORE anything is sent:
+  - file exists and is not empty
+  - size ≤ 65536 (64 KB APROM)
+  - valid reset vector at 0x0000 (1st byte = LJMP 0x02) — else REFUSED (--force)
+  - display: size, reset vector target, 16-bit sum, diff vs the stock V1.13
 
-Déroulement automatique ensuite :
-  1. CMD 0x88 → mode ISP (via le pont SiLabs)
-  2. attente de stabilisation (~10 s)
-  3. START + chunks + FIN (protocole DFU exact, PAS de retry START)
-  4. vérification : somme 16 bits renvoyée par le LDROM
-  5. 'D' → reboot APROM + contrôle de santé (poll)
+Automatic sequence afterwards:
+  1. CMD 0x88 → ISP mode (via the SiLabs bridge)
+  2. stabilization wait (~10 s)
+  3. START + chunks + FIN (exact DFU protocol, NO START retry)
+  4. verification: 16-bit sum returned by the LDROM
+  5. 'D' → APROM reboot + health check (poll)
 
-En cas de vérification négative : le chargeur RESTE en ISP (pas de reboot) —
-relancer la commande telle quelle après quelques secondes.
+On failed verification: the charger STAYS in ISP (no reboot) —
+re-run the command as-is after a few seconds.
 """
 import argparse
 import sys
 import time
+
+from i18n import setup, T
+setup()
 
 SPIN = ["-", "\\", "|", "/"]
 BAR_W = 40
 
 
 def spinner_wait(seconds, label):
-    """Petite roue - | / (caractères alternés) pendant une attente de `seconds`."""
+    """Small - | / spinner during a wait of `seconds`."""
     t0 = time.time()
     i = 0
     while time.time() - t0 < seconds:
@@ -44,8 +47,9 @@ def spinner_wait(seconds, label):
     sys.stdout.flush()
 
 
-def wait_isp_spin(dl, timeout, label="attente du mode ISP"):
-    """wait_isp avec spinner."""
+def wait_isp_spin(dl, timeout, label=None):
+    """wait_isp with a spinner."""
+    label = label or T("waiting for ISP mode")
     t0 = time.time()
     i = 0
     while time.time() - t0 < timeout:
@@ -62,7 +66,7 @@ def wait_isp_spin(dl, timeout, label="attente du mode ISP"):
     sys.stdout.flush()
     return None
 
-# réutilisation des briques existantes
+# reuse the existing building blocks
 from client_b6ac import LibUSBHID, send_usb_update
 from flasher_b6ac import (LibUSB, ISPDevice, wait_isp, byte_sum16,
                           VID_ISP, PID_ISP)
@@ -71,24 +75,24 @@ ORIGINAL = "B6AC_V2_firmware_V1.13_APROM.bin"
 
 
 def check_file(path, force):
-    """Contrôles de sécurité. Retourne l'image ou quitte."""
+    """Safety checks. Returns the image or exits."""
     try:
         image = open(path, "rb").read()
     except OSError as e:
-        sys.exit(f"✗ impossible de lire {path} : {e}")
+        sys.exit(T("✗ cannot read {path}: {e}", path=path, e=e))
 
-    print(f"* fichier : {path}")
+    print(T("* file: {path}", path=path))
     if not image:
-        sys.exit("✗ fichier vide")
+        sys.exit(T("✗ empty file"))
 
-    # taille
-    print(f"* taille  : {len(image)} o")
+    # size
+    print(T("* size: {n} bytes", n=len(image)))
     if len(image) > 65536:
-        sys.exit("✗ taille > 65536 (APROM 64 Ko) — REFUS")
+        sys.exit(T("✗ size > 65536 (64 KB APROM) — REFUSED"))
     if len(image) == 58418:
-        print("  ↳ taille standard V1.13 ✓")
+        print(T("  ↳ standard V1.13 size ✓"))
     else:
-        print(f"  ⚠ taille inhabituelle (standard = 58418 o)")
+        print(T("  ⚠ unusual size (standard = 58418 bytes)"))
 
     # reset vector
     if len(image) >= 3:
@@ -97,22 +101,24 @@ def check_file(path, force):
         print(f"* reset vector @0x0000 : {'LJMP' if op == 0x02 else f'0x{op:02X} (?)'} "
               f"→ 0x{tgt:04X}")
         if op != 0x02 and not force:
-            sys.exit("✗ le 1er octet n'est pas un LJMP (0x02) — image probablement "
-                     "invalide. --force pour ignorer.")
+            sys.exit(T("✗ first byte is not an LJMP (0x02) — probably not a valid image. "
+                       "Use --force to override."))
         if not (0x0003 <= tgt <= 0xFFFD) and not force:
-            sys.exit("✗ cible du reset vector hors plage code — REFUS. --force pour ignorer.")
+            sys.exit(T("✗ reset vector target outside code range — REFUSED. "
+                       "Use --force to override."))
 
-    # somme
-    print(f"* somme 16 bits : 0x{byte_sum16(image):04X}")
+    # sum
+    print(T("* 16-bit sum: 0x{s:04X}", s=byte_sum16(image)))
 
-    # diff vs original
+    # diff vs stock
     try:
         orig = open(ORIGINAL, "rb").read()
         if len(orig) == len(image):
             nd = sum(1 for i in range(len(image)) if image[i] != orig[i])
-            print(f"* diff vs V1.13 original : {nd} octets modifiés")
+            print(T("* diff vs stock V1.13: {n} bytes changed", n=nd))
         else:
-            print(f"* diff vs original : tailles différentes ({len(orig)} vs {len(image)})")
+            print(T("* diff vs stock: different sizes ({a} vs {b})",
+                    a=len(orig), b=len(image)))
     except OSError:
         pass
 
@@ -120,48 +126,49 @@ def check_file(path, force):
 
 
 def enter_isp():
-    """CMD 0x88 via le pont SiLabs (mode normal → ISP)."""
-    print("\n[1/5] entrée en mode ISP (CMD 0x88)…")
+    """CMD 0x88 via the SiLabs bridge (normal mode → ISP)."""
+    print(T("\n[1/5] entering ISP mode (CMD 0x88)…"))
     try:
         dev = LibUSBHID()
     except OSError as e:
-        print(f"  ⚠ pont SiLabs indisponible ({e}) — le chargeur est peut-être déjà "
-              f"en ISP, on continue")
+        print(T("  ⚠ SiLabs bridge unavailable ({e}) — the charger may already be "
+                "in ISP, continuing", e=e))
         return
     send_usb_update(dev)
     dev.close()
 
 
 def flash(image, wait):
-    """START + chunks + FIN + vérification. Retourne True si vérifié."""
-    print(f"[3/5] recherche du mode ISP (0x{VID_ISP:04X}:0x{PID_ISP:04X})…")
+    """START + chunks + FIN + verification. Returns True if verified."""
+    print(T("[3/5] waiting for ISP mode (0x{vid:04X}:0x{pid:04X})…",
+            vid=VID_ISP, pid=PID_ISP))
     dl = LibUSB()
     h = wait_isp_spin(dl, 60)
     if not h:
-        print("✗ mode ISP non détecté — rebrancher/allumer le chargeur et relancer")
+        print(T("✗ ISP mode not detected — replug/power the charger and re-run"))
         dl.close()
         return False
     isp = ISPDevice(dl, h)
-    print(f"  ✓ ISP détecté — stabilisation…")
+    print(T("  ✓ ISP detected — stabilizing…"))
     time.sleep(2)
     size, chk = len(image), byte_sum16(image)
 
-    # START (format exact, PAS de retry)
+    # START (exact format, NO retry)
     path = b"id#vid_0e6a&pid_030b&mi_00#512&0000&0&0&0#{4d1e55b2-f16f-11cf-88cb-001111000030}"
     start = bytes([0x33, 0, 0]) + size.to_bytes(4, "big") + bytes([0]) + path
     start = start[:64].ljust(64, b"\x00")
     try:
         isp.set_feature(start, timeout=5000)
-        print(f"  ✓ START envoyé (taille {size})")
+        print(T("  ✓ START sent (size {n})", n=size))
     except OSError as e:
-        print(f"  ✗ START refusé ({e}) — le LDROM n'est pas prêt ; relancer la commande"
-              f" telle quelle dans ~15 s (ne PAS retenter le START seul)")
+        print(T("  ✗ START rejected ({e}) — the LDROM is not ready; re-run the command "
+                "as-is in ~15 s (never retry the START alone)", e=e))
         isp.close()
         dl.close()
         return False
     time.sleep(0.05)
 
-    # chunks 64 o purs + barre de progression
+    # pure 64-byte chunks + progress bar
     t0 = time.time()
     for off in range(0, size, 64):
         isp.set_feature(image[off:off + 64].ljust(64, b"\x00"))
@@ -171,22 +178,23 @@ def flash(image, wait):
         bar = "#" * filled + "." * (BAR_W - filled)
         sys.stdout.write(f"\r  [{bar}] {pct:3d}%")
         sys.stdout.flush()
-    print(f"  ✓ { (size + 63) // 64 } chunks ({time.time()-t0:.1f}s)")
+    print(T("  ✓ {n} chunks sent ({t:.1f}s)", n=(size + 63) // 64, t=time.time()-t0))
 
     # FIN
     time.sleep(0.05)
     isp.set_feature(bytes([0x22, 0, 0, 0, 0, 0, 0x02, 0]) + b"\x00" * 56)
-    print("  ✓ FIN envoyé — vérification…")
+    print(T("  ✓ FIN sent — verifying…"))
     time.sleep(0.3)
 
     rep = isp.get_feature(64, 2000) or isp.interrupt_in(1500)
     if not rep or len(rep) < 2:
-        print("✗ pas de réponse de vérification — le chargeur reste en ISP, relancer")
+        print(T("✗ no verification reply — the charger stays in ISP, re-run"))
         isp.close()
         dl.close()
         return False
     rx = (rep[0] << 8) | rep[1]
-    print(f"  * réponse LDROM : checksum = 0x{rx:04X} (attendu 0x{chk:04X})")
+    print(T("  * LDROM reply: checksum = 0x{rx:04X} (expected 0x{chk:04X})",
+            rx=rx, chk=chk))
     ok = (rx == chk)
     isp.close()
     dl.close()
@@ -194,82 +202,86 @@ def flash(image, wait):
 
 
 def reset_ap():
-    print("[4/5] reboot APROM ('D')…")
+    print(T("[4/5] reboot APROM ('D')…"))
     dl = LibUSB()
-    h = wait_isp_spin(dl, 15, label="recherche ISP (reboot)")
+    h = wait_isp_spin(dl, 15, label=T("waiting for ISP (reboot)"))
     if not h:
-        print("  ⚠ device ISP absent (déjà rebooté ?)")
+        print(T("  ⚠ ISP device gone (already rebooted?)"))
         dl.close()
         return
     isp = ISPDevice(dl, h)
     isp.set_feature(bytes([0x44]) + b"\x00" * 63)
-    print("  ✓ 'D' envoyé")
+    print(T("  ✓ 'D' sent"))
     isp.close()
     dl.close()
 
 
 def health_check():
-    print("[5/5] contrôle de santé…")
+    print(T("[5/5] health check…"))
     for _ in range(12):
         try:
             dev = LibUSBHID()
             break
         except OSError:
             for _k in range(13):
-                sys.stdout.write(f"\r  attente du chargeur {SPIN[_k % 4]}")
+                sys.stdout.write(f"\r  {T('waiting for charger')} {SPIN[_k % 4]}")
                 sys.stdout.flush()
                 time.sleep(0.15)
     else:
-        print("  ⚠ pont SiLabs non réapparu — vérifier le chargeur manuellement")
+        print(T("  ⚠ SiLabs bridge did not reappear — check the charger manually"))
         return
     from client_b6ac import build_poll, checksum_reply, parse_devinfo, CMD_DEVINFO
     dev.write(build_poll(CMD_DEVINFO))
     rep = dev.read(timeout=1500)
     if rep and checksum_reply(rep)[0] and rep[2] == CMD_DEVINFO:
         info = parse_devinfo(rep)
-        print(f"  ✓ chargeur vivant : CoreType {info['core']}, raw {info['raw11_20']}")
+        print(T("  ✓ charger alive: CoreType {core}, raw {raw}",
+                core=info['core'], raw=info['raw11_20']))
     else:
-        print("  ⚠ pas de réponse — re-vérifier dans quelques secondes")
+        print(T("  ⚠ no reply — re-check in a few seconds"))
     dev.close()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("-i", "--image", required=True, help="fichier firmware (.bin)")
-    ap.add_argument("-y", "--yes", action="store_true", help="sans confirmation")
+    ap.add_argument("-i", "--image", required=True, help=T("firmware file (.bin)"))
+    ap.add_argument("-y", "--yes", action="store_true", help=T("no confirmation"))
     ap.add_argument("--force", action="store_true",
-                    help="ignorer les contrôles de reset vector")
+                    help=T("skip reset vector checks"))
     ap.add_argument("--wait", type=int, default=12,
-                    help="attente après l'entrée ISP (s, défaut 12)")
-    ap.add_argument("--no-reset", action="store_true", help="ne pas rebooter l'APROM")
+                    help=T("wait after entering ISP (s, default 12)"))
+    ap.add_argument("--no-reset", action="store_true",
+                    help=T("do not reboot the APROM"))
     args = ap.parse_args()
 
     image = check_file(args.image, args.force)
 
     if not args.yes:
         print()
-        ans = input(f"Flasher {args.image} ({len(image)} o) ? [o/N] ")
-        if ans.lower() not in ("o", "y", "oui", "yes"):
-            sys.exit("annulé")
+        ans = input(T("Flash {img} ({n} bytes) ? [y/N] ",
+                      img=args.image, n=len(image)))
+        if ans.lower() not in ("y", "yes"):
+            sys.exit(T("canceled"))
 
     enter_isp()
-    print(f"[2/5] stabilisation du LDROM ({args.wait} s)…")
-    spinner_wait(args.wait, "stabilisation")
+    print(T("[2/5] LDROM stabilization ({s} s)…", s=args.wait))
+    spinner_wait(args.wait, T("stabilizing"))
 
     ok = flash(image, args.wait)
     if not ok:
-        print("\n✗ FLASH NON VÉRIFIÉ — le chargeur RESTE en mode ISP.")
-        print("  → relancer la commande telle quelle dans 10-30 s (pas de reboot, pas de coupure)")
+        print(T("\n✗ FLASH NOT VERIFIED — the charger STAYS in ISP mode."))
+        print(T("  → re-run the command as-is in 10-30 s (no reboot, no power-cycle)"))
         sys.exit(1)
 
-    print("\n✓✓ FLASH VÉRIFIÉ — somme 0x%04X confirmée par le LDROM" % byte_sum16(image))
+    print(T("\n✓✓ FLASH VERIFIED — sum 0x%04X confirmed by the LDROM")
+          % byte_sum16(image))
     if not args.no_reset:
         reset_ap()
         time.sleep(8)
         health_check()
     else:
-        print("* --no-reset : le chargeur reste en ISP")
-    print("\n* terminé")
+        print(T("* --no-reset: the charger stays in ISP"))
+    print(T("\n* done"))
 
 
 if __name__ == "__main__":

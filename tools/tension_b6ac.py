@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Moniteur de tension/courant du SkyRC B6AC V2 — rafraîchi toutes les secondes.
+Live voltage/current monitor for the SkyRC iMAX B6AC V2 — refreshes every second.
 
-Affiche chaque seconde :
-  - l'état du chargeur (idle/running/finish)
-  - la tension du pack (V) et le courant (A)
-  - la tension de chaque cellule C1..C6 (pour des packs de 1S à 6S)
+Displays every second:
+  - charger state (idle/running/finish)
+  - pack voltage (V) and current (A)
+  - per-cell voltage C1..C6 (1S to 6S packs)
 
-Lecture seule (polls 0x55). Ctrl-C pour arrêter.
+Read-only (0x55 polls). Ctrl-C to stop.
 
-Usage :
-    python3 tension_b6ac.py                  # affichage continu
-    python3 tension_b6ac.py --csv log.csv    # + journal CSV
+Usage:
+    python3 tension_b6ac.py                  # continuous display
+    python3 tension_b6ac.py --csv log.csv    # + CSV log
 """
 import argparse
 import csv
 import sys
 import time
+
+from i18n import setup, T
+setup()
 
 from client_b6ac import (LibUSBHID, build_poll, checksum_reply,
                          parse_state, CMD_STATE)
@@ -27,13 +30,13 @@ def main():
     sys.stdout.reconfigure(line_buffering=True)   # anti-buffering (pipes)
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--csv", help="fichier CSV de journal")
+    ap.add_argument("--csv", help=T("CSV log file"))
     args = ap.parse_args()
 
     dev = LibUSBHID()
-    print("* moniteur 1 Hz — lecture seule (Ctrl-C pour arrêter)\n")
+    print(T("* 1 Hz monitor — read-only (Ctrl-C to stop)\n"))
 
-    header = (f"{'t(s)':>6} | {'État':8} | {'Pack':>7} | {'I':>6} | "
+    header = (f"{'t(s)':>6} | {T('State'):8} | {'Pack':>7} | {'I':>6} | "
               + " | ".join(f"C{i}" for i in range(1, 7)))
     print(header)
     print("-" * len(header))
@@ -57,7 +60,7 @@ def main():
                 time.sleep(0.1)
             t = time.time() - t0
             if not st:
-                print(f"{t:6.1f} | -- lecture KO --", flush=True)
+                print(f"{t:6.1f} | {T('-- read failed --')}", flush=True)
                 time.sleep(0.5)
                 continue
             line = (f"{t:6.1f} | {st['state']:8} | {st['mv']/1000:6.3f}V | "
@@ -75,7 +78,7 @@ def main():
         if fh:
             fh.close()
         dev.close()
-        print("\n* fin", flush=True)
+        print(T("\n* done"), flush=True)
 
 
 if __name__ == "__main__":

@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Désassembleur 8051 (MCS-51) avec suivi de flux récursif.
+"""8051 (MCS-51) disassembler with recursive flow tracking.
 
 Usage: python3 dis8051.py <image.bin> [--base 0] [--out PREFIX]
 
-Produit:
-  <prefix>.dis.txt   listing annoté complet (code atteignable + données)
-  <prefix>.xref.txt  index: fonctions, chaînes, tables, xrefs
-  <prefix>.const.txt rapport des constantes (immédiats) pour repérer les seuils
+Produces:
+  <prefix>.dis.txt   fully annotated listing (reachable code + data)
+  <prefix>.xref.txt  index: functions, strings, tables, xrefs
+  <prefix>.const.txt constant report (immediates) to spot thresholds
 """
 import sys, re, argparse
 from collections import defaultdict
 
+from i18n import setup, T
+setup()
+
 # ---------------------------------------------------------------- opcode table
-# (mnémonique, longueur, format). formats: A, direct, imm, imm16, bit, rel,
+# (mnemonic, length, format). formats: A, direct, imm, imm16, bit, rel,
 # @Ri, Rn, @DPTR, @Apc, @Adptr, C, AB, none, addr11, addr16, bitinv
 OPS = {}
 def _def(opcodes, mn, ln, fmt):
@@ -48,7 +51,7 @@ _def([0xE2, 0xF2], "MOVX", 1, "@Ri0")
 _def([0xE3, 0xF3], "MOVX", 1, "@Ri1")
 _def([0xC3], "CLR", 1, "C")
 _def([0xB3], "CPL", 1, "C")
-# familles génériques
+# generic families
 def _fill(mn, fmt, kind):
     pass
 def _group(base, mn, fmt, ln=1, opfmt=None):
@@ -137,7 +140,7 @@ _def([0xC2], "CLR", 2, "bit"); _def([0xD2], "SETB", 2, "bit")
 _def([0xB2], "CPL", 2, "bit")
 _def([0x72], "ORL", 2, "Cbit"); _def([0xA0], "ORL", 2, "Cbitinv")
 _def([0x82], "ANL", 2, "Cbit"); _def([0xB0], "ANL", 2, "Cbitinv")
-# A5 réservé
+# A5 reserved
 _def([0xA5], "DB", 1, "none")
 
 SFR = {0x80:"P0",0x81:"SP",0x82:"DPL",0x83:"DPH",0x87:"PCON",0x88:"TCON",0x89:"TMOD",
@@ -159,7 +162,7 @@ def bit_name(b):
         return f"bit 0x{b:02X}"
     return f"0x{d:02X}.{n}"
 
-# ---------------------------------------------------------------- désassemblage
+# ---------------------------------------------------------------- disassembly
 class Dis:
     def __init__(self, data, base=0):
         self.d = data
@@ -167,15 +170,15 @@ class Dis:
         self.size = len(data)
         self.code = bytearray(self.size)   # 1 = atteint comme code
         self.labels = {}                   # addr -> (type, name)
-        self.calls = set()                 # addr appelés (LCALL/ACALL)
-        self.jumps = set()                 # addr de branchement local
+        self.calls = set()                 # called addrs (LCALL/ACALL)
+        self.jumps = set()                 # local branch addrs
         self.func_start = set()
         self.dptr_refs = defaultdict(set)  # addr cible -> set de sites
         self.jmptables = set()             # sites JMP @A+DPTR
         self.unresolved = set()
 
     def decode(self, pc):
-        """retourne (mn, ln, fmt, operandes brutes) ou None si invalide."""
+        """returns (mn, ln, fmt, raw operands) or None if invalid."""
         if pc < 0 or pc >= self.size: return None
         op = self.d[pc]
         if op not in OPS: return None
@@ -184,7 +187,7 @@ class Dis:
         return (mn, ln, fmt, self.d[pc:pc+ln])
 
     def target_of(self, pc, mn, ln, fmt, b):
-        """adresse cible d'un branchement, ou None."""
+        """branch target address, or None."""
         if fmt == "addr16":
             return (b[1] << 8) | b[2]
         if fmt == "addr11":
@@ -248,7 +251,7 @@ class Dis:
             if t < self.size: self.labels.setdefault(t, ("loc", None))
         for c in self.calls:
             if c < self.size: self.labels.setdefault(c, ("sub", None))
-        # nomme les fonctions
+        # name the functions
         i = 0
         self.func_list = []
         for c in sorted(self.calls):
@@ -374,15 +377,18 @@ class Dis:
 
     def render(self):
         out = []
-        out.append(f"; désassemblage 8051 — {self.size} octets, base {hex(self.base)}")
-        out.append(f"; code atteignable: {sum(self.code)} octets ; données: {self.size - sum(self.code)}")
+        out.append(T("; 8051 disassembly — {n} bytes, base {base}",
+                     n=self.size, base=hex(self.base)))
+        out.append(T("; reachable code: {c} bytes; data: {d}",
+                     c=sum(self.code), d=self.size - sum(self.code)))
         out.append("")
         pc = 0
         while pc < self.size:
             if pc in self.labels:
                 t, nm = self.labels[pc]
                 if t == "sub":
-                    out.append(f"\n; ---------------- fonction {nm} ----------------")
+                    out.append(T("\n; ---------------- function {nm} ----------------",
+                                 nm=nm))
                 elif nm:
                     out.append(f"{nm}:")
                 else:
@@ -400,7 +406,7 @@ class Dis:
                     if v < self.size:
                         s = self.string_at(v)
                         if s: cmt = f'  ; "{s[:48]}"'
-                        elif not self.code[v]: cmt = f"  ; data @0x{v:04X}"
+                        elif not self.code[v]: cmt = T("  ; data @0x{a:04X}", a=v)
                 raw = " ".join(f"{x:02X}" for x in b)
                 out.append(f"  {pc:04X}: {raw:<9} {mn:<5} {ops}{cmt}")
                 pc += ln
@@ -409,7 +415,7 @@ class Dis:
         return "\n".join(out)
 
     def data_row(self, pc, out):
-        # regroupe les octets non-code en lignes de 16 avec ascii si chaîne
+        # groups the non-code bytes in lines of 16 with ascii if string
         end = pc
         while end < self.size and not self.code[end]:
             end += 1
@@ -434,15 +440,16 @@ class Dis:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
-    ap.add_argument("--base", type=lambda x: int(x,0), default=0)
-    ap.add_argument("--out", default=None)
+    ap.add_argument("--base", type=lambda x: int(x,0), default=0,
+                    help=T("image base address (default 0)"))
+    ap.add_argument("--out", default=None, help=T("output prefix (default: <image>)"))
     args = ap.parse_args()
     data = open(args.image, "rb").read()
     out = args.out or args.image.rsplit(".",1)[0]
 
     dis = Dis(data, args.base)
     entries = [0]
-    # vecteurs d'interruption 8051: seulement si LJMP/AJMP/LCALL présent
+    # 8051 interrupt vectors: only if LJMP/AJMP/LCALL present
     for v in (0x0003,0x000B,0x0013,0x001B,0x0023,0x002B,0x0033,0x003B):
         if v+3 <= len(data) and data[v] in (0x02,0x12,0x01,0x21,0x41,0x61,0x81,0xA1,0xC1,0xE1):
             entries.append(v)
@@ -453,11 +460,12 @@ def main():
 
     # ---- xref report
     lines = []
-    lines.append(f"== {args.image}: {len(data)} octets, {len(dis.func_list)} fonctions LCALL détectées ==")
+    lines.append(T("== {img}: {n} bytes, {f} LCALL functions detected ==",
+                   img=args.image, n=len(data), f=len(dis.func_list)))
     lines.append("")
-    lines.append("-- fonctions (adresse, appelée depuis n sites, taille jusqu'au prochain saut de flux) --")
+    lines.append(T("-- functions (address, called from n sites, size until next flow jump) --"))
     call_xrefs = defaultdict(list)
-    # rescane les LCALL pour xrefs
+    # rescan the LCALLs for xrefs
     pc = 0
     while pc < len(data):
         if dis.code[pc]:
@@ -470,15 +478,19 @@ def main():
                 pc += ln; continue
         pc += 1
     for f in sorted(dis.func_list):
-        lines.append(f"  sub_{f:04X}  ({len(call_xrefs.get(f,[]))} appel(s): {', '.join(hex(x) for x in call_xrefs.get(f,[])[:8])})")
+        lines.append(f"  sub_{f:04X}  ({T('{n} call(s): {sites}',
+                       n=len(call_xrefs.get(f, [])),
+                       sites=', '.join(hex(x) for x in call_xrefs.get(f, [])[:8]))})")
     lines.append("")
-    lines.append("-- chaînes référencées (DPTR immédiat) --")
+    lines.append(T("-- referenced strings (immediate DPTR) --"))
     for t in sorted(dis.dptr_refs):
         s = dis.string_at(t)
         if s:
-            lines.append(f'  0x{t:04X}: "{s[:60]}"  <- depuis {", ".join(hex(x) for x in sorted(dis.dptr_refs[t]))}')
+            lines.append(T('  0x{t:04X}: "{s}"  <- from {sites}',
+                           t=t, s=s[:60],
+                           sites=", ".join(hex(x) for x in sorted(dis.dptr_refs[t]))))
     lines.append("")
-    lines.append("-- tables de données référencées (DPTR vers zone non-code, >= 8 octets) --")
+    lines.append(T("-- referenced data tables (DPTR to non-code area, >= 8 bytes) --"))
     shown = set()
     for t in sorted(dis.dptr_refs):
         if dis.code[t] or t in shown: continue
@@ -487,10 +499,13 @@ def main():
         while end < len(data) and not dis.code[end]: end += 1
         if end - t >= 8:
             chunk = data[t:min(t+24,end)]
-            lines.append(f"  0x{t:04X}..0x{end-1:04X} ({end-t} o) <- {', '.join(hex(x) for x in sorted(dis.dptr_refs[t]))}")
+            lines.append(T("  0x{a:04X}..0x{b:04X} ({n} bytes) <- from {sites}",
+                           a=t, b=end-1, n=end-t,
+                           sites=", ".join(hex(x) for x in sorted(dis.dptr_refs[t]))))
             lines.append("      " + " ".join(f"{c:02X}" for c in chunk))
     lines.append("")
-    lines.append(f"-- sites JMP @A+DPTR (tables de switch): {', '.join(hex(x) for x in sorted(dis.jmptables)) or 'aucun'} --")
+    lines.append(T("-- JMP @A+DPTR sites (switch tables): {sites} --",
+                   sites=", ".join(hex(x) for x in sorted(dis.jmptables)) or T("none")))
     with open(out + ".xref.txt", "w") as f:
         f.write("\n".join(lines))
 
@@ -514,11 +529,12 @@ def main():
                 pc += ln; continue
         pc += 1
     with open(out + ".const.txt", "w") as f:
-        f.write("== constantes >= 2, par fréquence décroissante ==\n")
+        f.write(T("== constants >= 2, by decreasing frequency ==") + "\n")
         for v, n in sorted(imm_count.items(), key=lambda kv: -kv[1]):
             if n < 2: continue
             f.write(f"  {v:5d} (0x{v:04X}) x{n:<3} @ {', '.join(hex(x) for x in imm_ctx[v])}\n")
-    print(f"code={sum(dis.code)} data={len(data)-sum(dis.code)} fonctions={len(dis.func_list)}")
+    print(T("code={c} data={d} functions={f}",
+            c=sum(dis.code), d=len(data)-sum(dis.code), f=len(dis.func_list)))
 
 if __name__ == "__main__":
     main()

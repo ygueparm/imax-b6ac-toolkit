@@ -28,6 +28,7 @@ unbrickable through this path.
 | `tension_b6ac.py` | 1 Hz monitor: pack voltage/current + per-cell voltages C1–C6 (1S–6S packs) |
 | `flasher_b6ac.py` | Low-level DFU flasher (START/chunks/FIN, exact wire protocol) |
 | `client_b6ac.py` | Read-only control-protocol client (device info, settings, telemetry) + ISP entry |
+| `i18n.py` | Shared translations — English by default, `-fr` for French |
 
 ## Quick start
 
@@ -50,6 +51,93 @@ python3 tools/firmware_update.py -i B6AC_V2_firmware_V1.13_CUSTOM.bin
 # 4. monitor
 python3 tools/tension_b6ac.py
 ```
+
+## What it looks like
+
+**Patcher** (`patcherv2_b6ac.py`) — arrow-key navigation, length-locked fields
+(real capture, trimmed):
+
+```text
+                                   PATCHER V2 — ALL FIELDS
+
+                                  OFFICIAL                  NEW
+
+  >✎ BATT/PROGRAM (screen)       │BATT/PROGRAM             │BATT/PROGRAM
+   ✎ IMAX-B6AC (info screen)     │IMAX-B6AC                │IMAX-B6AC
+   ✎ SKYRC (info screen)         │SKYRC                    │SKYRC
+   ✎ FW: 1.13 (screen)           │1.13                     │1.13
+   ⚙ USB version (minor)         │13                       │13
+   ⚙ LiPo end voltage (mV)       │4200 mV                  │4200 mV
+   ⚙ LiPo discharge cutoff (mV)  │3000 mV                  │3000 mV
+   ⚙ LiHV discharge cutoff (mV)  │3100 mV                  │3100 mV
+   ⚙ LiFe discharge cutoff (mV)  │2600 mV                  │2600 mV
+   ⚙ Pb discharge cutoff (mV)    │1800 mV                  │1800 mV
+   ✎ 0x0085                      │BBATT/PROGRAM            │BBATT/PROGRAM
+   ✎ 0x0097                      │ BATT RESISTANCE         │ BATT RESISTANCE
+   ✎ 0x00A8                      │Check battery...         │Check battery...
+   ✎ 0x00CA                      │No battery found         │No battery found
+   ✎ 0x00DB                      │Wait............         │Wait............
+   ✎ 0x010E                      │  Battery   fail         │  Battery   fail
+
+  field 1/182 (thresholds 10 · strings 172)
+
+  ↑/↓ move · PgUp/PgDn page · Enter edit · Esc cancel · s save · q quit
+```
+
+**Extract** (`extract_b6ac.py`) — real output:
+
+```text
+* resource '('BINARY', 133, 1028)' extracted from B6AC_SK_V1.13.exe
+* resource: 58418 bytes
+* reset vector : LJMP → 0xBA5E
+* 16-bit sum: 0xBF27
+* signature found: BATT/PROGRAM ✓
+
+✓ written to B6AC_SK_V1.13_firmware.bin
+* then flash: python3 firmware_update.py -i B6AC_SK_V1.13_firmware.bin
+```
+
+**Flash** (`firmware_update.py`) — checks first, then progress bar + LDROM
+verification (example run):
+
+```text
+* file: B6AC_V2_firmware_V1.13_CUSTOM.bin
+* size: 58418 bytes
+  ↳ standard V1.13 size ✓
+* reset vector @0x0000 : LJMP → 0xBA5E
+* 16-bit sum: 0xBF1F
+* diff vs stock V1.13: 9 bytes changed
+
+Flash B6AC_V2_firmware_V1.13_CUSTOM.bin (58418 bytes) ? [y/N] y
+
+[1/5] entering ISP mode (CMD 0x88)…
+[2/5] LDROM stabilization (12 s)…        - \ | / - \ | /
+[3/5] waiting for ISP mode…              - \ | / - \
+  ✓ START sent (size 58418)
+  [########################################] 100%
+  ✓ FIN sent — verifying…
+  * LDROM reply: checksum = 0xBF1F (expected 0xBF1F)
+
+✓✓ FLASH VERIFIED — sum 0xBF1F confirmed by the LDROM
+[4/5] reboot APROM ('D')…                - \ | / -
+[5/5] health check…                      - \ | / -
+  ✓ charger alive: CoreType 100008
+```
+
+**Monitor** (`tension_b6ac.py`) — 1 Hz, real values from a supervised charge:
+
+```text
+* 1 Hz monitor — read-only (Ctrl-C to stop)
+
+  t(s) | State     |    Pack |      I |    C1 |    C2 |    C3 |    C4 |    C5 |    C6
+------------------------------------------------------------------
+   0.0 | running  |  4.204V |  0.87A | 0.289 | 0.287 | 0.312 | 0.319 | 0.323 | 0.318
+   1.0 | running  |  4.204V |  0.88A | 0.288 | 0.287 | 0.312 | 0.319 | 0.323 | 0.318
+   2.1 | running  |  4.204V |  0.88A | 0.288 | 0.287 | 0.312 | 0.318 | 0.324 | 0.318
+```
+
+> 🌐 All tools default to **English**; add `-fr` to any command for **French**
+> (`-en` forces English back). Try: `python3 tools/patcherv2_b6ac.py -fr`
 
 ## Requirements
 
@@ -92,7 +180,7 @@ each logic patch is a few opcode bytes plus a hook into free space.
 ## Files
 
 ```
-tools/            all scripts (self-contained, standard library only)
+tools/            all scripts (self-contained, standard library only; i18n.py = shared translations)
 udev/99-b6ac.rules  USB permissions (VID 0E6A / 0000:0001)
 DIS8051.md        documentation for the generic 8051 disassembler (tools/dis8051.py)
 README.md         this file
