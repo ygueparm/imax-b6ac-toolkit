@@ -24,6 +24,7 @@ unbrickable through this path.
 | `extract_b6ac.py` | Extract the firmware from the official updater `.exe` (pure-Python PE/resource parser, verified byte-identical) |
 | `patcher_b6ac.py` | Interactive patcher — 6 main fields (screen texts, USB version, LiPo end voltage) |
 | `patcher_melody.py` | Melody editor — replace the **5 notes of the end-of-charge tune** with a two-column solfège table (official vs desired); patches `sub_c1bb` (and the USB replay table when present) |
+| `patcher_melodyv2.py` | Melody v2 — up to **12 notes** stored in the APROM free area (machine + table), played at end of charge and through a USB test trigger; 3-column editor (note / quarter-eighth / silence) |
 | `patcherv2_b6ac.py` | Full patcher — **174 screen strings** + thresholds (LiPo end voltage, LiPo/LiHV/LiFe/Pb discharge cutoffs, USB version) with built-in length guards |
 | `firmware_update.py` | One-command flash: safety checks (size, reset vector), progress bar, LDROM checksum verification, auto reboot + health check |
 | `tension_b6ac.py` | 1 Hz monitor: pack voltage/current + per-cell voltages C1–C6 (1S–6S packs) |
@@ -49,6 +50,10 @@ python3 tools/patcherv2_b6ac.py
 # 2b. (optional) replace the end-of-charge melody (5 notes, solfège)
 python3 tools/patcher_melody.py
 #    -> B6AC_V2_firmware_V1.13_MELODY_CUSTOM.bin
+
+# 2c. (optional) full 12-note melody (quarters/eighths, silence slots)
+python3 tools/patcher_melodyv2.py
+#    -> B6AC_V2_firmware_V1.13_MELODY2.bin
 
 # 3. flash (safety checks + LDROM verification)
 python3 tools/firmware_update.py -i B6AC_V2_firmware_V1.13_CUSTOM.bin
@@ -127,6 +132,37 @@ melody); if the image also contains the USB replay machine, its `0xE5C0` table
 is updated too. The official 5-note melody (`mi la si fa sol`) can be restored
 with `--restore`.
 
+**Melody v2** (`patcher_melodyv2.py`) — 12 slots, 3 columns, silence slots;
+the machine and the table live in the APROM free area, and the tune plays both
+at end of charge and through a USB test trigger:
+
+```text
+ MELODY PATCHER V2 — 12 NOTES
+ B6AC_V2_firmware_V1.13_APROM.bin → B6AC_V2_firmware_V1.13_MELODY2.bin
+ #   OFFICIAL                 NEW (solfège / silence)   DURATION
+ 1   mi7 4500 2667Hz          do7 5733 2093Hz           quarter
+ 2   la7 3400 3529Hz          do7 5733 2093Hz           quarter
+ 3   si7 3000 4000Hz          sol7 3827 3136Hz          quarter
+ 4   fa7 4200 2857Hz          sol7 3827 3136Hz          quarter
+ 5   sol7 3800 3158Hz         la7 3409 3520Hz           quarter
+ 6   (new)                    la7 3409 3520Hz           quarter
+ 7   (new)                    sol7 3827 3136Hz          quarter
+ 8   (new)                    fa7 4295 2794Hz           quarter
+ 9   (new)                    fa7 4295 2794Hz           quarter
+10   (new)                    mi7 4551 2637Hz           quarter
+11   (new)                    mi7 4551 2637Hz           quarter
+12   (new)                    re7 5108 2349Hz           quarter
+ ↑/↓ row · ←/→ column · Enter edit · Esc cancel · s save · q quit
+
+✓ saved B6AC_V2_firmware_V1.13_MELODY2.bin — 22 bytes changed, sum 0x3E0A
+```
+
+The machine is at `0xE440`, the 12-note table at `0xE500`; the three
+end-of-charge call sites are redirected and a USB trigger (command `0x80`) lets
+you listen without waiting for a charge. `--restore` writes the stock APROM back.
+Notes are Latin solfège (`do…si`, optional octave `do7`); duration is
+quarter/eighth, and a slot can be a `silence` (muted).
+
 **Flash** (`firmware_update.py`) — checks first, then progress bar + LDROM
 verification (example run):
 
@@ -196,6 +232,8 @@ free space** (`0xE432`–`0xFFFF`), so custom **logic patches are possible**: ho
 - disable the buzzer or the balance-lead requirement
 - add custom USB commands through the UART dispatch table
 - lock the hidden calibration mode (START+DEC at power-on)
+- replace the end-of-charge melody with up to 12 notes
+  (`patcher_melodyv2.py`: machine + table in free space, call-site redirect)
 
 The firmware is fully disassembled (see the research notes in this repo's history);
 each logic patch is a few opcode bytes plus a hook into free space.

@@ -354,6 +354,51 @@ FR = {
     "show the plan without writing": "affiche le plan sans écrire",
     "allow --out == --in": "autorise --out == --in",
     "expected 16-bit checksum": "checksum 16 bits attendu",
+
+    # ---- patcher_melodyv2
+    " MELODY PATCHER V2 — 12 NOTES ": " PATCHER MÉLODIE V2 — 12 NOTES ",
+    "OFFICIAL": "OFFICIEL",
+    "NEW (solfège / silence)": "NOUVEAU (solfège / silence)",
+    "DURATION": "DURÉE",
+    "↑/↓ row · ←/→ column · Enter edit · Esc cancel · s save · q quit":
+        "↑/↓ ligne · ←/→ colonne · Entrée éditer · Échap annuler · s sauver · q quitter",
+    'note: do, re, mi, fa, sol, la, si (optional octave: do7) ; "silence" = muted slot':
+        'note : do, re, mi, fa, sol, la, si (octave optionnelle : do7) ; '
+        '« silence » = slot muet',
+    "(new)": "(nouveau)",
+    "silence": "silence",
+    "orig {d}": "orig {d}",
+    "eighth": "croche",
+    "quarter": "noire",
+    "line {n}: silence": "ligne {n} : silence",
+    "✓ line {n}: {note} → {p} ({f:.1f} Hz)":
+        "✓ ligne {n} : {note} → {p} ({f:.1f} Hz)",
+    "set a note first (NEW column)": "définir d'abord une note (colonne NOUVEAU)",
+    "line {n}: duration = {d}": "ligne {n} : durée = {d}",
+    "✗ {n} notes maximum": "✗ {n} notes maximum",
+    "✗ --durations must have as many values as --notes":
+        "✗ --durations doit avoir autant de valeurs que --notes",
+    "✗ unknown duration: {d!r} (q/e)": "✗ durée inconnue : {d!r} (q/e)",
+    "* {inp}: {n} bytes — APROM v2 (12 slots)":
+        "* {inp} : {n} o — APROM v2 (12 slots)",
+    "* {n} bytes, {d} bytes changed, checksum {c:#06x}":
+        "* {n} o, {d} octets modifiés, checksum {c:#06x}",
+    "* restored {out} — {n} bytes, sum 0x{c:04X}":
+        "* restauré {out} — {n} o, somme 0x{c:04X}",
+    "# then test over USB: python3 client_b6ac.py --melody-1":
+        "# puis tester par USB : python3 client_b6ac.py --melody-1",
+    "✗ unexpected size: {n} (expected {a} or {b})":
+        "✗ taille inattendue : {n} (attendu {a} ou {b})",
+    "✗ unexpected site at {a:#06x}": "✗ site inattendu à {a:#06x}",
+    "✗ free zone neither blank nor patched — --force to ignore":
+        "✗ zone libre ni vierge ni patchée — --force pour ignorer",
+    "unknown note: {t!r}": "note inconnue : {t!r}",
+    "notes (max 12): do, re…, silence": "notes (max 12) : do, re…, silence",
+    "durations: q(uarter)/e(ighth), one per note":
+        "durées : n(oire)/c(roche), une par note",
+    "non-interactive mode (no UI)": "mode non interactif (sans UI)",
+    "restore the stock APROM": "restaurer l'APROM d'origine",
+    "ignore safety checks": "ignorer les contrôles de sécurité",
 }
 
 
